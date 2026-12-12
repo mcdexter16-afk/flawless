@@ -100,7 +100,6 @@ client.on('voiceStateUpdate', (oldState, newState) => {
         }
     }
 });
-
 client.on('messageCreate', async (message) => {
     if (message.author.bot || !message.guild) return;
     if (!message.content.startsWith(CONFIG.PREFIX)) return;
@@ -197,7 +196,7 @@ process.on('unhandledRejection', (err) => {
     console.error('❌ İşlenmeyen Hata:', err);
 });
 
-const BOT_TOKEN = process.env.BOT_TOKEN || 'BURAYA_YENI_TOKENINIZI_YAZIN';
+const BOT_TOKEN = process.env.BOT_TOKEN;
 
 console.log('⏳ Discord girişi başlatılıyor...');
 setTimeout(() => {
