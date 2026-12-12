@@ -3,20 +3,15 @@ const {
     Client,
     GatewayIntentBits,
     EmbedBuilder,
-    ActionRowBuilder,
-    StringSelectMenuBuilder,
-    ButtonBuilder,
-    ButtonStyle,
     ChannelType,
     PermissionsBitField
 } = require('discord.js');
 const { joinVoiceChannel, getVoiceConnection } = require('@discordjs/voice');
 
-// Render'ın portunu dinlemek için ufak web sunucusu
 const PORT = process.env.PORT || 3000;
 http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Flawless bot aktif!');
+    res.end('Flawless DM ve 7/24 ses botu aktif!');
 }).listen(PORT, () => {
     console.log(`🌐 Web sunucusu aktif (${PORT}).`);
 });
@@ -31,23 +26,25 @@ const client = new Client({
     ]
 });
 
-// ================= AYARLAR =================
 const CONFIG = {
     PREFIX: '!',
-    KLAN_ISMI: 'Flawless',
-    TICKET_KATEGORI_ID: '1525904683095294045',
-    TICKET_SORUMLUSU_ROL_ID: '1580286286118396004',
-    BANNER_URL: 'https://i.imgur.com/ORNEK_FLAWLESS_BANNER.png',
+    BASLIK_ON_EKI: 'Flawless',
     SES_KANALI_ID: '1566865491614634012',
-    YEDEK_KAYNAK_ROL_ID: '1580281968363442387',
-    YEDEK_VERILECEK_ROL_ID: '1580292507378389064',
-    YEDEK_YEDEK_KAYNAK_ROL_ID: '1580292507378389064',
-    YEDEK_YEDEK_VERILECEK_ROL_ID: '1580659480796987533'
+    KLAN_ROLLERI: [
+        '1580659480796987533',
+        '1580281963841847469',
+        '1580292507378389064',
+        '1580281968363442387'
+    ],
+    KLAN_DM_GECIKME_MS: 450,
+    TOPLU_DM_GECIKME_MS: 1200
 };
 
-// Her bilette kimin üstlendiğini tutmak için kayıt
-const ustlenilenBiletler = new Map();
-// ===========================================
+let hazirOldu = false;
+
+function bekle(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 function seseBaglan(guild) {
     try {
@@ -70,16 +67,29 @@ function seseBaglan(guild) {
     }
 }
 
-client.once('ready', async () => {
-    console.log(`✅ ${client.user.tag} aktif! ${CONFIG.KLAN_ISMI} sistemleri hazır!`);
+function botHazir() {
+    if (hazirOldu) return;
+    hazirOldu = true;
+    console.log(`✅ ${client.user.tag} aktif! DM ve 7/24 ses sistemleri hazır.`);
 
     for (const [, guild] of client.guilds.cache) {
         seseBaglan(guild);
     }
-});
+}
+
+client.once('ready', botHazir);
+client.once('clientReady', botHazir);
 
 client.on('error', (err) => {
     console.error('❌ Discord Client Hatası:', err);
+});
+
+client.on('warn', (info) => {
+    console.warn('⚠️ Discord Uyarısı:', info);
+});
+
+client.on('shardDisconnect', (event, id) => {
+    console.warn(`⚠️ Shard ${id} bağlantısı kesildi (kod: ${event.code}).`);
 });
 
 client.on('voiceStateUpdate', (oldState, newState) => {
@@ -95,174 +105,107 @@ client.on('messageCreate', async (message) => {
     if (message.author.bot || !message.guild) return;
     if (!message.content.startsWith(CONFIG.PREFIX)) return;
 
+    if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
+        return message.reply('❌ Bu komutları sadece **Yöneticiler** kullanabilir.');
+    }
+
     const args = message.content.slice(CONFIG.PREFIX.length).trim().split(/ +/);
     const command = args.shift()?.toLowerCase();
+    const icerik = args.join(' ').trim();
 
-    // 1. TICKET PANELİ (!ticketkur)
-    if (command === 'ticketkur') {
-        if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
-            return message.reply('❌ Bu komutu kullanmak için **Yönetici** yetkisine sahip olmalısın.');
-        }
+    if (command !== 'klandm' && command !== 'topludm') return;
 
-        const panelEmbed = new EmbedBuilder()
-            .setColor('#8B0000')
-            .setTitle(`🏆 ${CONFIG.KLAN_ISMI} | Destek Merkezi`)
-            .setDescription(
-                `Merhaba! **${CONFIG.KLAN_ISMI}** destek sistemine hoş geldin.\n` +
-                `Destek talebi oluşturmak için aşağıdaki menüden sana uygun kategoriyi seçebilirsin.\n\n` +
-                `> ⚠️ *Gereksiz yere talep açmak yaptırım sebebidir.*`
-            )
-            .setImage(CONFIG.BANNER_URL)
-            .setFooter({ text: `${CONFIG.KLAN_ISMI} Destek Sistemi`, iconURL: message.guild.iconURL() })
-            .setTimestamp();
-
-        const selectMenu = new StringSelectMenuBuilder()
-            .setCustomId('flawless_ticket_menu')
-            .setPlaceholder('Seçim yapın...')
-            .addOptions([
-                {
-                    label: 'Klan Alım',
-                    description: 'Klan alım işlemleri için başvuru desteği',
-                    value: 'klan-alim',
-                    emoji: '⚔️'
-                },
-                {
-                    label: 'Gear Destek',
-                    description: 'Gear ve ekipman desteği',
-                    value: 'gear-destek',
-                    emoji: '🛡️'
-                },
-                {
-                    label: 'Merge',
-                    description: 'Merge işlemleri hakkında destek',
-                    value: 'merge',
-                    emoji: '🔗'
-                },
-                {
-                    label: 'Reklam ve İşbirliği',
-                    description: 'Reklam ve işbirliği teklifleri için',
-                    value: 'reklam-isbirligi',
-                    emoji: '🤝'
-                },
-                {
-                    label: 'Partnerlik',
-                    description: 'Partnerlik teklifleri ve görüşmeleri',
-                    value: 'partnerlik',
-                    emoji: '🤝'
-                },
-                {
-                    label: 'Çekiliş',
-                    description: 'Çekiliş ödülleri ve teslimat işlemleri',
-                    value: 'cekilis',
-                    emoji: '🎁'
-                },
-                {
-                    label: 'Diğer',
-                    description: 'Diğer tüm soru ve talepleriniz için',
-                    value: 'diger',
-                    emoji: '📌'
-                }
-            ]);
-
-        const row = new ActionRowBuilder().addComponents(selectMenu);
-
-        await message.delete().catch(() => {});
-        await message.channel.send({ embeds: [panelEmbed], components: [row] });
-    }
-
-    // 2. YEDEK ROL VERME (!yedekrol) - Etiketsiz çıktı
-    if (command === 'yedekrol') {
-        if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
-            return message.reply('❌ Bu komutu sadece **Yöneticiler** kullanabilir.');
-        }
-
-        const kaynakRol = message.guild.roles.cache.get(CONFIG.YEDEK_KAYNAK_ROL_ID);
-        const verilecekRol = message.guild.roles.cache.get(CONFIG.YEDEK_VERILECEK_ROL_ID);
-
-        if (!kaynakRol || !verilecekRol) {
-            return message.reply(
-                `❌ Rollerden biri veya ikisi sunucuda bulunamadı.\n` +
-                `Kaynak Rol (\`${CONFIG.YEDEK_KAYNAK_ROL_ID}\`): ${kaynakRol ? 'Var' : 'Yok'}\n` +
-                `Verilecek Rol (\`${CONFIG.YEDEK_VERILECEK_ROL_ID}\`): ${verilecekRol ? 'Var' : 'Yok'}`
-            );
-        }
-
-        if (verilecekRol.position >= message.guild.members.me.roles.highest.position) {
-            return message.reply('❌ Vereceğim rol benim en yüksek rolümden yukarıda veya aynı seviyede. Bot rolünü üste taşıman gerekiyor.');
-        }
-
-        const durumMesaji = await message.reply('⏳ Roldeki üyeler taranıyor ve yedek rol veriliyor...');
-        await message.guild.members.fetch();
-
-        const hedefUyeler = message.guild.members.cache.filter(member =>
-            !member.user.bot && member.roles.cache.has(CONFIG.YEDEK_KAYNAK_ROL_ID)
-        );
-
-        if (hedefUyeler.size === 0) {
-            return durumMesaji.edit(`⚠️ **${kaynakRol.name}** rolünde hiçbir üye bulunamadı.`);
-        }
-
-        let verilenSayisi = 0;
-        let zatenVarSayisi = 0;
-        let hataSayisi = 0;
-
-        for (const [, member] of hedefUyeler) {
-            if (member.roles.cache.has(CONFIG.YEDEK_VERILECEK_ROL_ID)) {
-                zatenVarSayisi++;
-                continue;
-            }
-
-            try {
-                await member.roles.add(CONFIG.YEDEK_VERILECEK_ROL_ID, `${CONFIG.KLAN_ISMI} !yedekrol komutu`);
-                verilenSayisi++;
-                await new Promise(resolve => setTimeout(resolve, 250));
-            } catch (err) {
-                console.error(`Rol verilemedi (${member.user.tag}):`, err.message);
-                hataSayisi++;
-            }
-        }
-
-        await durumMesaji.edit(
-            `✅ **${CONFIG.KLAN_ISMI} Yedek Rol İşlemi Tamamlandı!**\n` +
-            `📌 Kaynak Rol: **${kaynakRol.name}**\n` +
-            `🎖️ Verilen Rol: **${verilecekRol.name}**\n` +
-            `➕ Yeni Verilen: **${verilenSayisi}** üye\n` +
-            `✔️ Zaten Sahip Olan: **${zatenVarSayisi}** üye\n` +
-            `❌ Hata Oluşan: **${hataSayisi}** üye`
+    if (!icerik) {
+        return message.reply(
+            `❌ Gönderilecek mesajı yazmalısın.\nÖrnek: \`!${command} Duyuru mesajı buraya\``
         );
     }
 
-    // 3. YEDEK YEDEK ROL VERME (!yedekyedek) - Etiketsiz çıktı
-    if (command === 'yedekyedek') {
-        if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
-            return message.reply('❌ Bu komutu sadece **Yöneticiler** kullanabilir.');
-        }
+    const durumMesaji = await message.reply('⏳ Üyeler listeleniyor, lütfen bekle...');
 
-        const kaynakRol = message.guild.roles.cache.get(CONFIG.YEDEK_YEDEK_KAYNAK_ROL_ID);
-        const verilecekRol = message.guild.roles.cache.get(CONFIG.YEDEK_YEDEK_VERILECEK_ROL_ID);
-
-        if (!kaynakRol || !verilecekRol) {
-            return message.reply(
-                `❌ Rollerden biri veya ikisi sunucuda bulunamadı.\n` +
-                `Kaynak Rol (\`${CONFIG.YEDEK_YEDEK_KAYNAK_ROL_ID}\`): ${kaynakRol ? 'Var' : 'Yok'}\n` +
-                `Verilecek Rol (\`${CONFIG.YEDEK_YEDEK_VERILECEK_ROL_ID}\`): ${verilecekRol ? 'Var' : 'Yok'}`
-            );
-        }
-
-        if (verilecekRol.position >= message.guild.members.me.roles.highest.position) {
-            return message.reply('❌ Vereceğim rol benim en yüksek rolümden yukarıda veya aynı seviyede. Bot rolünü üste taşıman gerekiyor.');
-        }
-
-        const durumMesaji = await message.reply('⏳ Roldeki üyeler taranıyor ve rol veriliyor...');
+    try {
         await message.guild.members.fetch();
+    } catch (err) {
+        console.error('❌ Üyeler çekilemedi:', err.message);
+        return durumMesaji.edit('❌ Sunucu üyeleri çekilirken bir hata oluştu. **Server Members Intent** açık mı kontrol et.');
+    }
 
-        const hedefUyeler = message.guild.members.cache.filter(member =>
-            !member.user.bot && member.roles.cache.has(CONFIG.YEDEK_YEDEK_KAYNAK_ROL_ID)
-        );
+    const hedefUyeler =
+        command === 'klandm'
+            ? message.guild.members.cache.filter(
+                  member =>
+                      !member.user.bot &&
+                      CONFIG.KLAN_ROLLERI.some(rolId => member.roles.cache.has(rolId))
+              )
+            : message.guild.members.cache.filter(member => !member.user.bot);
 
-        if (hedefUyeler.size === 0) {
-            return durumMesaji.edit(`⚠️ **${kaynakRol.name}** rolünde hiçbir üye bulunamadı.`);
+    if (hedefUyeler.size === 0) {
+        return durumMesaji.edit('⚠️ Mesaj gönderilecek uygun üye bulunamadı.');
+    }
+
+    const embedBaslik =
+        command === 'klandm'
+            ? `📢 ${CONFIG.BASLIK_ON_EKI} | Klan Duyurusu`
+            : `📢 ${CONFIG.BASLIK_ON_EKI} | Toplu Duyuru`;
+
+    const dmEmbed = new EmbedBuilder()
+        .setColor('#8B0000')
+        .setTitle(embedBaslik)
+        .setDescription(icerik)
+        .setFooter({
+            text: `Gönderen: ${message.author.tag}`,
+            iconURL: message.author.displayAvatarURL()
+        })
+        .setTimestamp();
+
+    const gecikme = command === 'klandm' ? CONFIG.KLAN_DM_GECIKME_MS : CONFIG.TOPLU_DM_GECIKME_MS;
+
+    let basarili = 0;
+    let basarisiz = 0;
+    let islenen = 0;
+
+    for (const [, member] of hedefUyeler) {
+        islenen++;
+        try {
+            await member.send({ embeds: [dmEmbed] });
+            basarili++;
+        } catch {
+            basarisiz++;
         }
 
-        let verilenSayisi = 0;
-        let zatenVarSayisi = 0;
+        if (islenen % 15 === 0 || islenen === hedefUyeler.size) {
+            await durumMesaji
+                .edit(
+                    `⏳ **Gönderim Devam Ediyor...** (${islenen}/${hedefUyeler.size})\n` +
+                    `📨 Başarılı: **${basarili}** | 🔒 Kapalı/Hata: **${basarisiz}**`
+                )
+                .catch(() => {});
+        }
+
+        await bekle(gecikme);
+    }
+
+    await durumMesaji.edit(
+        `✅ **DM Gönderimi Tamamlandı!**\n` +
+        `👥 Hedef Üye: **${hedefUyeler.size}**\n` +
+        `📨 Başarılı: **${basarili}**\n` +
+        `🔒 DM Kapalı / Hata: **${basarisiz}**`
+    );
+});
+
+process.on('unhandledRejection', (err) => {
+    console.error('❌ İşlenmeyen Hata:', err);
+});
+
+const BOT_TOKEN = process.env.BOT_TOKEN || 'BURAYA_YENI_TOKENINIZI_YAZIN';
+
+console.log('⏳ Discord girişi başlatılıyor...');
+setTimeout(() => {
+    if (!hazirOldu) {
+        console.warn('⚠️ 10 saniye geçti ama Discord hazır olayı gelmedi. Token, Intent veya Gateway bağlantısını kontrol edin.');
+    }
+}, 10000);
+
+client.login(BOT_TOKEN).catch(err => {
+    console.error('❌ Discord giriş hatası:', err.message);
+});
