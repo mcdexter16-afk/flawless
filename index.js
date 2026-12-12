@@ -100,6 +100,7 @@ client.on('voiceStateUpdate', (oldState, newState) => {
         }
     }
 });
+
 client.on('messageCreate', async (message) => {
     if (message.author.bot || !message.guild) return;
     if (!message.content.startsWith(CONFIG.PREFIX)) return;
@@ -110,101 +111,3 @@ client.on('messageCreate', async (message) => {
 
     const args = message.content.slice(CONFIG.PREFIX.length).trim().split(/ +/);
     const command = args.shift()?.toLowerCase();
-    const icerik = args.join(' ').trim();
-
-    if (command !== 'klandm' && command !== 'topludm') return;
-
-    if (!icerik) {
-        return message.reply(
-            `❌ Gönderilecek mesajı yazmalısın.\nÖrnek: \`!${command} Duyuru mesajı buraya\``
-        );
-    }
-
-    const durumMesaji = await message.reply('⏳ Üyeler listeleniyor, lütfen bekle...');
-
-    try {
-        await message.guild.members.fetch();
-    } catch (err) {
-        console.error('❌ Üyeler çekilemedi:', err.message);
-        return durumMesaji.edit('❌ Sunucu üyeleri çekilirken bir hata oluştu. **Server Members Intent** açık mı kontrol et.');
-    }
-
-    const hedefUyeler =
-        command === 'klandm'
-            ? message.guild.members.cache.filter(
-                  member =>
-                      !member.user.bot &&
-                      CONFIG.KLAN_ROLLERI.some(rolId => member.roles.cache.has(rolId))
-              )
-            : message.guild.members.cache.filter(member => !member.user.bot);
-
-    if (hedefUyeler.size === 0) {
-        return durumMesaji.edit('⚠️ Mesaj gönderilecek uygun üye bulunamadı.');
-    }
-
-    const embedBaslik =
-        command === 'klandm'
-            ? `📢 ${CONFIG.BASLIK_ON_EKI} | Klan Duyurusu`
-            : `📢 ${CONFIG.BASLIK_ON_EKI} | Toplu Duyuru`;
-
-    const dmEmbed = new EmbedBuilder()
-        .setColor('#8B0000')
-        .setTitle(embedBaslik)
-        .setDescription(icerik)
-        .setFooter({
-            text: `Gönderen: ${message.author.tag}`,
-            iconURL: message.author.displayAvatarURL()
-        })
-        .setTimestamp();
-
-    const gecikme = command === 'klandm' ? CONFIG.KLAN_DM_GECIKME_MS : CONFIG.TOPLU_DM_GECIKME_MS;
-
-    let basarili = 0;
-    let basarisiz = 0;
-    let islenen = 0;
-
-    for (const [, member] of hedefUyeler) {
-        islenen++;
-        try {
-            await member.send({ embeds: [dmEmbed] });
-            basarili++;
-        } catch {
-            basarisiz++;
-        }
-
-        if (islenen % 15 === 0 || islenen === hedefUyeler.size) {
-            await durumMesaji
-                .edit(
-                    `⏳ **Gönderim Devam Ediyor...** (${islenen}/${hedefUyeler.size})\n` +
-                    `📨 Başarılı: **${basarili}** | 🔒 Kapalı/Hata: **${basarisiz}**`
-                )
-                .catch(() => {});
-        }
-
-        await bekle(gecikme);
-    }
-
-    await durumMesaji.edit(
-        `✅ **DM Gönderimi Tamamlandı!**\n` +
-        `👥 Hedef Üye: **${hedefUyeler.size}**\n` +
-        `📨 Başarılı: **${basarili}**\n` +
-        `🔒 DM Kapalı / Hata: **${basarisiz}**`
-    );
-});
-
-process.on('unhandledRejection', (err) => {
-    console.error('❌ İşlenmeyen Hata:', err);
-});
-
-const BOT_TOKEN = process.env.BOT_TOKEN;
-
-console.log('⏳ Discord girişi başlatılıyor...');
-setTimeout(() => {
-    if (!hazirOldu) {
-        console.warn('⚠️ 10 saniye geçti ama Discord hazır olayı gelmedi. Token, Intent veya Gateway bağlantısını kontrol edin.');
-    }
-}, 10000);
-
-client.login(BOT_TOKEN).catch(err => {
-    console.error('❌ Discord giriş hatası:', err.message);
-});
